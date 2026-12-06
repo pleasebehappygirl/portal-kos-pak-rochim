@@ -209,65 +209,62 @@ const handleAdminLogin = async (e) => {
     return;
   }
 
-  const resident = residents.find(
-    (resident) => resident.name === form.name
-  );
-
+  const resident = residents.find((item) => item.name === form.name);
   if (!resident) {
     alert("Nama penghuni tidak ditemukan. Silakan pilih kembali. 💗");
     return;
   }
 
-  let screenshotPath = null;
+  try {
+    let screenshotPath = null;
 
-if (form.screenshot) {
-  const file = form.screenshot;
+    if (form.screenshot) {
+      const file = form.screenshot;
+      const safeName = file.name.replace(/[^a-zA-Z0-9.-]/g, "-");
+      const filePath = `${crypto.randomUUID()}-${safeName}`;
 
-  const safeName = file.name.replace(/[^a-zA-Z0-9.-]/g, "-");
-  const filePath = `${crypto.randomUUID()}-${safeName}`;
+      const { error: uploadError } = await supabase.storage
+        .from("speedtest-screenshots")
+        .upload(filePath, file);
 
-  const { error: uploadError } = await supabase.storage
-    .from("speedtest-screenshots")
-    .upload(filePath, file);
+      if (uploadError) {
+        console.error("Upload screenshot gagal:", uploadError);
+        alert(`Upload screenshot gagal: ${uploadError.message}`);
+        return;
+      }
+      screenshotPath = filePath;
+    }
 
-  if (uploadError) {
-    console.error("Upload screenshot gagal:", uploadError);
-    alert("Screenshot Speedtest gagal diupload. Coba lagi ya bestie. 💗");
-    return;
+    const { error } = await supabase
+      .from("wifi_reports")
+      .insert({
+        resident_id: resident.id,
+        area: form.area,
+        issue_type: form.issue,
+        description: form.description || null,
+        speedtest_screenshot_url: screenshotPath,
+        status: "baru",
+      });
+
+    if (error) {
+      console.error("Insert laporan Wi-Fi gagal:", error);
+      alert(`Laporan gagal dikirim.\nKode: ${error.code || "-"}\nPesan: ${error.message}\nDetail: ${error.details || "-"}\nHint: ${error.hint || "-"}`);
+      return;
+    }
+
+    alert(`Laporan Wi-Fi dari ${form.name} berhasil dikirim. 💗\n\nTerima kasih sudah melapor!`);
+    setForm({
+      name: "",
+      area: "",
+      issue: "",
+      description: "",
+      screenshot: null,
+    });
+    setPage("home");
+  } catch (err) {
+    console.error("Kesalahan tak terduga saat mengirim laporan:", err);
+    alert(`Terjadi kesalahan: ${err?.message || String(err)}`);
   }
-
-  screenshotPath = filePath;
-}
-
-const { error } = await supabase
-  .from("wifi_reports")
-  .insert({
-    resident_id: resident.id,
-    area: form.area,
-    issue_type: form.issue,
-    description: form.description || null,
-    speedtest_screenshot_url: screenshotPath,
-  });
-
-  if (error) {
-    console.error(error);
-    alert("Laporan gagal dikirim. Coba lagi ya bestie. 😭");
-    return;
-  }
-
-  alert(
-    `Laporan Wi-Fi dari ${form.name} berhasil dikirim. 💗\n\nTerima kasih sudah melapor!`
-  );
-
-  setForm({
-    name: "",
-    area: "",
-    issue: "",
-    description: "",
-    screenshot: null,
-  });
-
-  setPage("home");
 };
 if (page === "admin") {
   const activeResidents = adminResidents.filter(x => x.active)
