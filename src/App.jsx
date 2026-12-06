@@ -17,6 +17,14 @@ const [adminEmail, setAdminEmail] = useState("")
 const [adminPassword, setAdminPassword] = useState("")
 const [adminUser, setAdminUser] = useState(null)
 const [adminLoading, setAdminLoading] = useState(false)
+const [adminTab, setAdminTab] = useState("overview")
+const [adminResidents, setAdminResidents] = useState([])
+const [wifiReports, setWifiReports] = useState([])
+const [powerRecords, setPowerRecords] = useState([])
+const [adminBusy, setAdminBusy] = useState(false)
+const [newResidentName, setNewResidentName] = useState("")
+const [editingResident, setEditingResident] = useState(null)
+const [adminError, setAdminError] = useState("")
 
   const [form, setForm] = useState({
     name: "",
@@ -84,6 +92,65 @@ const handleAdminLogin = async (e) => {
   setPage("admin")
   setAdminLoading(false)
 }
+
+  const loadAdminData = async () => {
+    setAdminBusy(true)
+    setAdminError("")
+    const [r, w, pwr] = await Promise.all([
+      supabase.from("residents").select("id, name, active, created_at").order("name"),
+      supabase.from("wifi_reports").select("id, resident_id, area, issue_type, description, speedtest_screenshot_url, status, created_at, residents(name)").order("created_at", { ascending: false }),
+      supabase.from("power_usage").select("id, resident_id, appliance_id, started_at, estimated_end_at, ended_at, status, duration_minutes, residents(name), appliances(name, estimated_watt)").order("started_at", { ascending: false }).limit(100)
+    ])
+    const errors = [r.error, w.error, pwr.error].filter(Boolean)
+    if (errors.length) setAdminError(errors.map(x => x.message).join(" | "))
+    if (!r.error) setAdminResidents(r.data || [])
+    if (!w.error) setWifiReports(w.data || [])
+    if (!pwr.error) setPowerRecords(pwr.data || [])
+    setAdminBusy(false)
+  }
+
+  useEffect(() => {
+    if (page === "admin" && adminUser) loadAdminData()
+  }, [page, adminUser])
+
+  const saveResident = async (e) => {
+    e.preventDefault()
+    const name = (editingResident?.name ?? newResidentName).trim()
+    if (!name) return
+    setAdminBusy(true)
+    const result = editingResident
+      ? await supabase.from("residents").update({ name }).eq("id", editingResident.id)
+      : await supabase.from("residents").insert({ name, active: true })
+    setAdminBusy(false)
+    if (result.error) { alert("Gagal menyimpan penghuni: " + result.error.message); return }
+    setNewResidentName(""); setEditingResident(null)
+    await loadAdminData()
+    const { data } = await supabase.rpc("get_resident_options")
+    setResidents(data || [])
+  }
+
+  const toggleResident = async (resident) => {
+    const next = !resident.active
+    if (!window.confirm(`${next ? "Aktifkan kembali" : "Nonaktifkan"} ${resident.name}?`)) return
+    const { error } = await supabase.from("residents").update({ active: next }).eq("id", resident.id)
+    if (error) { alert("Gagal mengubah status: " + error.message); return }
+    await loadAdminData()
+    const { data } = await supabase.rpc("get_resident_options")
+    setResidents(data || [])
+  }
+
+  const updateReportStatus = async (reportId, status) => {
+    const { error } = await supabase.from("wifi_reports").update({ status }).eq("id", reportId)
+    if (error) { alert("Gagal memperbarui laporan: " + error.message); return }
+    await loadAdminData()
+  }
+
+  const signOutAdmin = async () => {
+    await supabase.auth.signOut()
+    setAdminUser(null); setPage("home"); setAdminTab("overview")
+  }
+
+  const formatDate = (value) => value ? new Date(value).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "—"
 
   const handleChange = (e) => {
     const { name, value, files } = e.target;
@@ -162,6 +229,38 @@ const { error } = await supabase
 
   setPage("home");
 };
+if (page === "admin") {
+  const activeResidents = adminResidents.filter(x => x.active)
+  const activeSessions = powerRecords.filter(x => x.status === "active")
+  const openReports = wifiReports.filter(x => x.status !== "resolved" && x.status !== "completed")
+  return (
+    <main className="app admin-dashboard">
+      <header className="admin-dash-header">
+        <div><p className="eyebrow">🎀 AREA KHUSUS ADMIN</p><h1>Admin <span>Dashboard</span></h1><p className="admin-welcome">Kos Putri Pak Rochim · {adminUser?.email}</p></div>
+        <button className="admin-logout" onClick={signOutAdmin}>Keluar</button>
+      </header>
+      <nav className="admin-tabs">
+        {[ ["overview","Ringkasan"],["wifi","Laporan Wi-Fi"],["power","Penggunaan Listrik"],["residents","Data Penghuni"] ].map(([key,label]) => <button key={key} className={adminTab===key?"active":""} onClick={()=>setAdminTab(key)}>{label}</button>)}
+      </nav>
+      {adminError && <div className="admin-alert">Gagal memuat sebagian data: {adminError}. Periksa kebijakan RLS Supabase untuk akses admin.</div>}
+      {adminBusy && <p className="admin-muted">Memuat data…</p>}
+      {adminTab === "overview" && <>
+        <section className="admin-stat-grid">
+          <article className="admin-stat"><span>Penghuni aktif</span><strong>{activeResidents.length}</strong></article>
+          <article className="admin-stat"><span>Laporan belum selesai</span><strong>{openReports.length}</strong></article>
+          <article className="admin-stat"><span>Sesi listrik aktif</span><strong>{activeSessions.length}</strong></article>
+        </section>
+        <section className="admin-panel"><h2>Penggunaan listrik saat ini ⚡</h2>{activeSessions.length ? activeSessions.map(x=><div className="admin-list-row" key={x.id}><div><strong>{x.residents?.name || "Penghuni"}</strong><p>{x.appliances?.name || "Peralatan"} · {x.appliances?.estimated_watt ?? "—"} W</p><small>Mulai {formatDate(x.started_at)} · Perkiraan selesai {formatDate(x.estimated_end_at)}</small></div><span className="admin-pill">Aktif</span></div>) : <p className="admin-muted">Tidak ada sesi listrik aktif.</p>}</section>
+        <section className="admin-panel"><h2>Laporan Wi-Fi terbaru</h2>{wifiReports.slice(0,5).map(x=><div className="admin-list-row" key={x.id}><div><strong>{x.residents?.name || "Penghuni"} · {x.issue_type}</strong><p>{x.area} · {x.description || "Tanpa keterangan"}</p><small>{formatDate(x.created_at)}</small></div><span className="admin-pill">{x.status || "Baru"}</span></div>)}{!wifiReports.length && <p className="admin-muted">Belum ada laporan.</p>}</section>
+      </>}
+      {adminTab === "wifi" && <section className="admin-panel"><h2>Semua laporan Wi-Fi</h2>{wifiReports.map(x=><article className="admin-report" key={x.id}><div className="admin-row-between"><strong>{x.residents?.name || "Penghuni"}</strong><small>{formatDate(x.created_at)}</small></div><p><b>{x.issue_type}</b> · {x.area}</p><p>{x.description || "Tidak ada keterangan."}</p>{x.speedtest_screenshot_url && <p className="admin-muted">Lampiran tersimpan: {x.speedtest_screenshot_url}</p>}<label>Status laporan<select value={x.status || "pending"} onChange={e=>updateReportStatus(x.id,e.target.value)}><option value="pending">Baru</option><option value="checking">Diproses</option><option value="resolved">Selesai</option></select></label></article>)}{!wifiReports.length && <p className="admin-muted">Belum ada laporan Wi-Fi.</p>}</section>}
+      {adminTab === "power" && <section className="admin-panel"><h2>Riwayat penggunaan listrik</h2>{powerRecords.map(x=><div className="admin-list-row" key={x.id}><div><strong>{x.residents?.name || "Penghuni"} · {x.appliances?.name || "Peralatan"}</strong><p>{x.appliances?.estimated_watt ?? "—"} W · {x.duration_minutes ?? "—"} menit</p><small>Mulai {formatDate(x.started_at)} · Selesai {formatDate(x.ended_at || x.estimated_end_at)}</small></div><span className={`admin-pill ${x.status === "active" ? "is-active" : ""}`}>{x.status}</span></div>)}{!powerRecords.length && <p className="admin-muted">Belum ada riwayat penggunaan.</p>}</section>}
+      {adminTab === "residents" && <section className="admin-panel"><h2>Data penghuni ♡</h2><form className="resident-add-form" onSubmit={saveResident}><input value={editingResident ? editingResident.name : newResidentName} onChange={e=>editingResident?setEditingResident({...editingResident,name:e.target.value}):setNewResidentName(e.target.value)} placeholder="Nama penghuni baru" required/><button type="submit">{editingResident?"Simpan perubahan":"+ Tambah penghuni"}</button>{editingResident && <button type="button" className="admin-secondary" onClick={()=>setEditingResident(null)}>Batal</button>}</form>{adminResidents.map(x=><div className="admin-list-row" key={x.id}><div><strong>{x.name}</strong><p>{x.active?"Penghuni aktif":"Sudah dinonaktifkan"}</p></div><div className="resident-actions"><button onClick={()=>{setEditingResident(x);setNewResidentName("")}}>Edit</button><button className="admin-secondary" onClick={()=>toggleResident(x)}>{x.active?"Nonaktifkan":"Aktifkan"}</button></div></div>)}</section>}
+      <button className="admin-refresh" onClick={loadAdminData}>↻ Muat ulang data</button>
+    </main>
+  )
+}
+
 if (page === "admin-login") {
   return (
     
