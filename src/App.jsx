@@ -107,13 +107,18 @@ const handleAdminLogin = async (e) => {
     if (!w.error) {
       const reportsWithLinks = await Promise.all((w.data || []).map(async (report) => {
         if (!report.speedtest_screenshot_url) return { ...report, screenshot_signed_url: null, screenshot_error: null }
+        // Database normally stores only the object path. Normalize older rows
+        // that may contain a bucket prefix or a full Supabase Storage URL.
+        let objectPath = String(report.speedtest_screenshot_url).trim()
+        objectPath = objectPath.replace(/^https?:\/\/[^/]+\/storage\/v1\/object\/(?:public|sign)\/speedtest-screenshots\//, "")
+        objectPath = objectPath.replace(/^speedtest-screenshots\//, "")
         const { data: signedData, error: signedError } = await supabase.storage
           .from("speedtest-screenshots")
-          .createSignedUrl(report.speedtest_screenshot_url, 60 * 60)
+          .createSignedUrl(objectPath, 60 * 60)
         return {
           ...report,
           screenshot_signed_url: signedData?.signedUrl || null,
-          screenshot_error: signedError?.message || null,
+          screenshot_error: signedError?.message || `Gagal membuat tautan untuk file: ${objectPath}`,
         }
       }))
       setWifiReports(reportsWithLinks)
