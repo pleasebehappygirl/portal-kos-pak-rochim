@@ -984,3 +984,41 @@ footer {
 .admin-attachment { display: grid; gap: 10px; margin: 14px 0 18px; justify-items: start; }
 .admin-attachment a { color: #b86680; font-weight: 600; text-decoration: underline; }
 .admin-attachment img { display: block; width: min(100%, 420px); max-height: 420px; object-fit: contain; border: 1px solid #efd5dc; border-radius: 14px; background: #fff; }
+
+
+/* Informasi penggunaan listrik aktif untuk seluruh penghuni */
+.public-power-card {
+  margin: 14px 0 28px;
+  padding: 24px;
+  background: #fff;
+  border: 1px solid #f0e4e5;
+  border-radius: 20px;
+  box-shadow: 0 8px 24px rgba(91, 55, 63, 0.045);
+  text-align: left;
+}
+.public-power-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.public-power-heading .eyebrow { margin: 0 0 7px; }
+.public-power-heading h2 { margin: 0; font-family: Georgia, serif; font-size: 21px; font-weight: 500; color: #46353a; }
+.public-power-heading h2 span { color: #c77f91; }
+.live-indicator { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 20px; background: #f4f8f1; color: #63815a; font-size: 11px; white-space: nowrap; }
+.live-indicator i { width: 7px; height: 7px; border-radius: 50%; background: #7ba66e; display: inline-block; }
+.public-power-summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 11px 13px; background: #fcf5f6; border-radius: 12px; color: #795c65; font-size: 12px; margin-bottom: 10px; }
+.public-power-list { display: grid; gap: 9px; }
+.public-power-item { display: flex; align-items: center; gap: 12px; padding: 13px; border: 1px solid #f1e8e9; border-radius: 13px; min-width: 0; }
+.public-power-avatar { width: 36px; height: 36px; flex: 0 0 36px; display: grid; place-items: center; background: #fff1f4; border-radius: 11px; color: #c77f91; }
+.public-power-details { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.public-power-details strong { color: #514047; font-size: 13px; }
+.public-power-details span { color: #806d73; font-size: 12px; }
+.public-power-details small { color: #a18f94; font-size: 10px; }
+.public-power-active { color: #64865b; background: #f1f7ee; padding: 5px 8px; border-radius: 20px; font-size: 10px; white-space: nowrap; }
+.public-power-empty { display: grid; justify-items: center; gap: 7px; padding: 25px 12px; text-align: center; color: #806d73; }
+.public-power-empty > span { color: #c77f91; font-size: 22px; }
+.public-power-empty strong { font-size: 12px; font-weight: 500; }
+.public-power-empty small, .public-power-footnote { color: #a18f94; font-size: 10px; }
+.public-power-footnote { margin: 13px 0 0; text-align: center; }
+@media (max-width: 520px) {
+  .public-power-card { padding: 17px; }
+  .public-power-heading h2 { font-size: 18px; }
+  .public-power-summary { flex-direction: column; }
+  .public-power-item { gap: 9px; padding: 10px; }
+}

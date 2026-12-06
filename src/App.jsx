@@ -48,6 +48,28 @@ const [adminError, setAdminError] = useState("")
 
   loadResidents()
 }, [])
+// Daftar penggunaan listrik aktif untuk dilihat semua penghuni.
+useEffect(() => {
+  if (page !== "home") return
+
+  let cancelled = false
+  const loadActivePower = async () => {
+    const { data, error } = await supabase.rpc("get_active_power_usage")
+    if (error) {
+      console.error("Gagal memuat penggunaan listrik aktif:", error)
+      return
+    }
+    if (!cancelled) setActivePower(data || [])
+  }
+
+  loadActivePower()
+  const refreshId = window.setInterval(loadActivePower, 15000)
+  return () => {
+    cancelled = true
+    window.clearInterval(refreshId)
+  }
+}, [page])
+
 useEffect(() => {
   const loadAppliances = async () => {
     const { data, error } = await supabase
@@ -687,6 +709,58 @@ setPowerForm({
 
           <span className="arrow">›</span>
         </button>
+      </section>
+
+      <section className="public-power-card">
+        <div className="public-power-heading">
+          <div>
+            <p className="eyebrow">⚡ INFORMASI PENGHUNI</p>
+            <h2>Penggunaan Listrik <span>Saat Ini</span></h2>
+          </div>
+          <span className="live-indicator"><i /> Live</span>
+        </div>
+        {(() => {
+          const sessions = Array.isArray(activePower) ? activePower : []
+          const totalWatt = sessions.reduce((sum, item) => {
+            const watt = Number(item.estimated_watt ?? item.appliance_watt ?? item.wattage ?? 0)
+            return sum + (Number.isFinite(watt) ? watt : 0)
+          }, 0)
+          const getTime = (value) => value
+            ? new Date(value).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
+            : "—"
+          const getResident = (item) => item.resident_name || item.name || item.residents?.name || "Penghuni kos"
+          const getAppliance = (item) => item.appliance_name || item.appliances?.name || item.name_appliance || "Peralatan listrik"
+          return (
+            <>
+              <div className="public-power-summary">
+                <strong>{sessions.length} sesi aktif</strong>
+                <span>Total daya tercatat: {totalWatt.toLocaleString("id-ID")} W</span>
+              </div>
+              {sessions.length > 0 ? (
+                <div className="public-power-list">
+                  {sessions.map((item, index) => (
+                    <article className="public-power-item" key={item.id || `${getResident(item)}-${index}`}>
+                      <div className="public-power-avatar">⚡</div>
+                      <div className="public-power-details">
+                        <strong>{getResident(item)}</strong>
+                        <span>{getAppliance(item)} · {Number(item.estimated_watt ?? item.appliance_watt ?? item.wattage ?? 0).toLocaleString("id-ID")} W</span>
+                        <small>Mulai {getTime(item.started_at)} · Selesai sekitar {getTime(item.estimated_end_at)}</small>
+                      </div>
+                      <span className="public-power-active">Aktif</span>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="public-power-empty">
+                  <span>♡</span>
+                  <strong>Belum ada penghuni yang menggunakan listrik.</strong>
+                  <small>Daftar ini diperbarui otomatis setiap 15 detik.</small>
+                </div>
+              )}
+              <p className="public-power-footnote">Informasi penggunaan listrik diperbarui otomatis setiap 15 detik.</p>
+            </>
+          )
+        })()}
       </section>
 
       <section className="info-card">
