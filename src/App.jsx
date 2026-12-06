@@ -104,7 +104,20 @@ const handleAdminLogin = async (e) => {
     const errors = [r.error, w.error, pwr.error].filter(Boolean)
     if (errors.length) setAdminError(errors.map(x => x.message).join(" | "))
     if (!r.error) setAdminResidents(r.data || [])
-    if (!w.error) setWifiReports(w.data || [])
+    if (!w.error) {
+      const reportsWithLinks = await Promise.all((w.data || []).map(async (report) => {
+        if (!report.speedtest_screenshot_url) return { ...report, screenshot_signed_url: null, screenshot_error: null }
+        const { data: signedData, error: signedError } = await supabase.storage
+          .from("speedtest-screenshots")
+          .createSignedUrl(report.speedtest_screenshot_url, 60 * 60)
+        return {
+          ...report,
+          screenshot_signed_url: signedData?.signedUrl || null,
+          screenshot_error: signedError?.message || null,
+        }
+      }))
+      setWifiReports(reportsWithLinks)
+    }
     if (!pwr.error) setPowerRecords(pwr.data || [])
     setAdminBusy(false)
   }
@@ -232,7 +245,7 @@ const { error } = await supabase
 if (page === "admin") {
   const activeResidents = adminResidents.filter(x => x.active)
   const activeSessions = powerRecords.filter(x => x.status === "active")
-  const openReports = wifiReports.filter(x => x.status !== "resolved" && x.status !== "completed")
+  const openReports = wifiReports.filter(x => x.status !== "selesai" && x.status !== "completed")
   return (
     <main className="app admin-dashboard">
       <header className="admin-dash-header">
@@ -253,7 +266,7 @@ if (page === "admin") {
         <section className="admin-panel"><h2>Penggunaan listrik saat ini ⚡</h2>{activeSessions.length ? activeSessions.map(x=><div className="admin-list-row" key={x.id}><div><strong>{x.residents?.name || "Penghuni"}</strong><p>{x.appliances?.name || "Peralatan"} · {x.appliances?.estimated_watt ?? "—"} W</p><small>Mulai {formatDate(x.started_at)} · Perkiraan selesai {formatDate(x.estimated_end_at)}</small></div><span className="admin-pill">Aktif</span></div>) : <p className="admin-muted">Tidak ada sesi listrik aktif.</p>}</section>
         <section className="admin-panel"><h2>Laporan Wi-Fi terbaru</h2>{wifiReports.slice(0,5).map(x=><div className="admin-list-row" key={x.id}><div><strong>{x.residents?.name || "Penghuni"} · {x.issue_type}</strong><p>{x.area} · {x.description || "Tanpa keterangan"}</p><small>{formatDate(x.created_at)}</small></div><span className="admin-pill">{x.status || "Baru"}</span></div>)}{!wifiReports.length && <p className="admin-muted">Belum ada laporan.</p>}</section>
       </>}
-      {adminTab === "wifi" && <section className="admin-panel"><h2>Semua laporan Wi-Fi</h2>{wifiReports.map(x=><article className="admin-report" key={x.id}><div className="admin-row-between"><strong>{x.residents?.name || "Penghuni"}</strong><small>{formatDate(x.created_at)}</small></div><p><b>{x.issue_type}</b> · {x.area}</p><p>{x.description || "Tidak ada keterangan."}</p>{x.speedtest_screenshot_url && <p className="admin-muted">Lampiran tersimpan: {x.speedtest_screenshot_url}</p>}<label>Status laporan<select value={x.status || "pending"} onChange={e=>updateReportStatus(x.id,e.target.value)}><option value="pending">Baru</option><option value="checking">Diproses</option><option value="resolved">Selesai</option></select></label></article>)}{!wifiReports.length && <p className="admin-muted">Belum ada laporan Wi-Fi.</p>}</section>}
+      {adminTab === "wifi" && <section className="admin-panel"><h2>Semua laporan Wi-Fi</h2>{wifiReports.map(x=><article className="admin-report" key={x.id}><div className="admin-row-between"><strong>{x.residents?.name || "Penghuni"}</strong><small>{formatDate(x.created_at)}</small></div><p><b>{x.issue_type}</b> · {x.area}</p><p>{x.description || "Tidak ada keterangan."}</p>{x.speedtest_screenshot_url && <div className="admin-attachment">{x.screenshot_signed_url ? <><a href={x.screenshot_signed_url} target="_blank" rel="noreferrer">Buka foto Speedtest ↗</a><a href={x.screenshot_signed_url} target="_blank" rel="noreferrer"><img src={x.screenshot_signed_url} alt="Lampiran Speedtest" /></a></> : <p className="admin-muted">Lampiran tersimpan, tetapi tautan foto gagal dibuat. {x.screenshot_error || "Periksa izin Storage bucket speedtest-screenshots."}</p>}</div>}<label>Status laporan<select value={x.status || "baru"} onChange={e=>updateReportStatus(x.id,e.target.value)}><option value="baru">Baru</option><option value="diproses">Diproses</option><option value="selesai">Selesai</option></select></label></article>)}{!wifiReports.length && <p className="admin-muted">Belum ada laporan Wi-Fi.</p>}</section>}
       {adminTab === "power" && <section className="admin-panel"><h2>Riwayat penggunaan listrik</h2>{powerRecords.map(x=><div className="admin-list-row" key={x.id}><div><strong>{x.residents?.name || "Penghuni"} · {x.appliances?.name || "Peralatan"}</strong><p>{x.appliances?.estimated_watt ?? "—"} W · {x.duration_minutes ?? "—"} menit</p><small>Mulai {formatDate(x.started_at)} · Selesai {formatDate(x.ended_at || x.estimated_end_at)}</small></div><span className={`admin-pill ${x.status === "active" ? "is-active" : ""}`}>{x.status}</span></div>)}{!powerRecords.length && <p className="admin-muted">Belum ada riwayat penggunaan.</p>}</section>}
       {adminTab === "residents" && <section className="admin-panel"><h2>Data penghuni ♡</h2><form className="resident-add-form" onSubmit={saveResident}><input value={editingResident ? editingResident.name : newResidentName} onChange={e=>editingResident?setEditingResident({...editingResident,name:e.target.value}):setNewResidentName(e.target.value)} placeholder="Nama penghuni baru" required/><button type="submit">{editingResident?"Simpan perubahan":"+ Tambah penghuni"}</button>{editingResident && <button type="button" className="admin-secondary" onClick={()=>setEditingResident(null)}>Batal</button>}</form>{adminResidents.map(x=><div className="admin-list-row" key={x.id}><div><strong>{x.name}</strong><p>{x.active?"Penghuni aktif":"Sudah dinonaktifkan"}</p></div><div className="resident-actions"><button onClick={()=>{setEditingResident(x);setNewResidentName("")}}>Edit</button><button className="admin-secondary" onClick={()=>toggleResident(x)}>{x.active?"Nonaktifkan":"Aktifkan"}</button></div></div>)}</section>}
       <button className="admin-refresh" onClick={loadAdminData}>↻ Muat ulang data</button>
